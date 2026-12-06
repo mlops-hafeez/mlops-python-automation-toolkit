@@ -225,3 +225,7 @@ __marimo__/
 venv/
 day01_basics/summary.json
 day01_basics/model.safetensors
+
+*.safetensors
+*.pt
+day02_s3_artifacts/sample_data/
