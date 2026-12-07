@@ -1,0 +1,14 @@
+{
+  "violations": [
+    {
+      "feature_name": "prompt_token_length",
+      "constraint_check_type": "data_drift_check",
+      "description": "Distance 0.42 exceeds threshold 0.20"
+    },
+    {
+      "feature_name": "user_tier",
+      "constraint_check_type": "completeness_check",
+      "description": "Completeness 0.88 is below required 0.99"
+    }
+  ]
+}
