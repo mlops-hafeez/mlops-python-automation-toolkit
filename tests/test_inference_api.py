@@ -1,5 +1,5 @@
 from fastapi.testclient import TestClient
-from app import app
+from serving.app import app
 
 
 def test_kubernetes_probes():

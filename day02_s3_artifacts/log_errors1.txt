@@ -1,6 +1,0 @@
-2026-12-06 06:11:57,464 - INFO - Computing SHA-256 checksum for model.safetensors...
-2026-12-06 06:11:57,466 - INFO - SHA-256: ed314f9cf13390747a475bf45abe23d294f0dcb52ab1f823ed7790b44ba863eb
-2026-12-06 06:11:57,478 - INFO - Found credentials in environment variables.
-2026-12-06 06:11:57,620 - INFO - Uploading model.safetensors to s3://non-existent-bucket-999/models/llama-3/v1.0.0/model.safetensors...
-2026-12-06 06:11:57,656 - CRITICAL - S3 Upload Failed: Failed to upload model.safetensors to non-existent-bucket-999/models/llama-3/v1.0.0/model.safetensors: An error occurred (NoSuchBucket) when calling the PutObject operation: The specified bucket does not exist
-Exit code: 1

@@ -4,7 +4,7 @@ import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
 from transformers import pipeline
-from schemas import (
+from serving.schemas import (
     BatchPredictRequest,
     BatchPredictResponse,
     PredictRequest,

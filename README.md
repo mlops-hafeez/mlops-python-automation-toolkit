@@ -1,16 +1,30 @@
 # MLOps Python Automation Toolkit
 
-Production-grade Python automation scripts for MLOps workflows, artifact management, and CI/CD pipelines.
+Production-grade Python automation scripts, FastAPI/KServe inference services, and CI/CD pipelines for MLOps workflows.
 
-## Daily Modules
+## Repository Architecture
 
-| Day | Topic | Directory |
+```text
+mlops-python-automation-toolkit/
+├── src/utils/              # Cloud automation, S3 artifact management & SageMaker ops
+├── serving/                # FastAPI & KServe model inference wrappers + Pydantic schemas
+├── tests/                  # Automated pytest & integration test suites
+├── docs/sprint_logs/       # Detailed daily engineering logs & architecture notes
+├── pipelines/              # ML training & orchestration pipelines
+├── infra/                  # Dockerfiles, Kubernetes & KServe manifests
+├── monitoring/             # Drift detection & observability configs
+└── requirements.txt        # Pinned Python dependencies
+```
+
+## Sprint Progress
+
+| Day | Topic | Sprint Log |
 | :--- | :--- | :--- |
-| **Day 01** | CLI Tools, Structured Logging, Config Validation & Health Checks | [`day01_basics/`](./day01_basics/README.md) |
-| **Day 02** | S3 Model Registry, Checksums, Incremental Sync & Checkpoint Cleanup | [`day02_s3_artifacts/`](./day02_s3_artifacts/README.md) |
-| **Day 03** | SageMaker Training Poller, p95/p99 Endpoint Benchmark & Drift Alert Gate | [`day03_sagemaker_ops/`](./day03_sagemaker_ops/README.md) |
-| **Day 04** | FastAPI + HuggingFace Inference Wrapper, Lifespan & K8s Probes | [`day04_fastapi_hf/`](./day04_fastapi_hf/README.md) |
-
+| **Day 01** | CLI Tools, Structured Logging, Config Validation & Health Checks | [`docs/sprint_logs/day01.md`](./docs/sprint_logs/day01.md) |
+| **Day 02** | S3 Model Registry, Checksums, Incremental Sync & Checkpoint Cleanup | [`docs/sprint_logs/day02.md`](./docs/sprint_logs/day02.md) |
+| **Day 03** | SageMaker Training Poller, p95/p99 Endpoint Benchmark & Drift Alert Gate | [`docs/sprint_logs/day03.md`](./docs/sprint_logs/day03.md) |
+| **Day 04** | FastAPI + HuggingFace Inference Wrapper, Lifespan & K8s Probes | [`docs/sprint_logs/day04.md`](./docs/sprint_logs/day04.md) |
+| **Day 05** | Production Repo Architecture & Custom KServe Model Wrapper | [`docs/sprint_logs/day05.md`](./docs/sprint_logs/day05.md) |
 
 ## 🛠️ Quick Setup
 
