@@ -25,6 +25,8 @@ mlops-python-automation-toolkit/
 | **Day 03** | SageMaker Training Poller, p95/p99 Endpoint Benchmark & Drift Alert Gate | [`docs/sprint_logs/day03.md`](./docs/sprint_logs/day03.md) |
 | **Day 04** | FastAPI + HuggingFace Inference Wrapper, Lifespan & K8s Probes | [`docs/sprint_logs/day04.md`](./docs/sprint_logs/day04.md) |
 | **Day 05** | Production Repo Architecture & Custom KServe Model Wrapper | [`docs/sprint_logs/day05.md`](./docs/sprint_logs/day05.md) |
+| **Day 06** | Dockerized KServe Predictor, K8s Manifest & CPU Baseline (`p95`:`<YOUR_P95>`ms) |[`docs/sprint_logs/day06.md`](./docs/sprint_logs/day06.md) |
+
 
 ## 🛠️ Quick Setup
 
