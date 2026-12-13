@@ -1,0 +1,6 @@
+torch==2.15.0
+kserve==0.21.0
+fastapi==0.165.2
+uvicorn==0.56.0
+pydantic==2.14.4
+transformers==5.27.0

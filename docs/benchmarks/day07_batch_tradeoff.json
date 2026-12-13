@@ -1,0 +1,38 @@
+{
+  "timestamp_utc": "2026-12-12T17:06:41.966841+00:00",
+  "endpoint_url": "http://localhost:8080/v1/models/sentiment-classifier:predict",
+  "target_texts_per_run": 64,
+  "warmup_requests": 3,
+  "results": [
+    {
+      "batch_size": 1,
+      "requests": 64,
+      "total_texts": 64,
+      "errors": 0,
+      "wall_time_sec": 3.133,
+      "texts_per_sec": 20.43,
+      "p50_ms": 47.87,
+      "p95_ms": 59.12
+    },
+    {
+      "batch_size": 8,
+      "requests": 8,
+      "total_texts": 64,
+      "errors": 0,
+      "wall_time_sec": 2.886,
+      "texts_per_sec": 22.18,
+      "p50_ms": 366.28,
+      "p95_ms": 383.17
+    },
+    {
+      "batch_size": 16,
+      "requests": 4,
+      "total_texts": 64,
+      "errors": 0,
+      "wall_time_sec": 2.759,
+      "texts_per_sec": 23.2,
+      "p50_ms": 659.99,
+      "p95_ms": 783.14
+    }
+  ]
+}

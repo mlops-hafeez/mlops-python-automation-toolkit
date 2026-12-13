@@ -1,29 +1,72 @@
 # Day 06: Containerized KServe Predictor & CPU Latency Baseline
 
-## Summary of Work
+Packaged the custom **`SentimentKServeModel`** predictor into a **non-root, CPU-optimized Docker image with baked-in HuggingFace weights, benchmarked live container latency (`p50`, `p95`, `p99`) across 100 mixed requests, and defined a declarative Kubernetes KServe `InferenceService` manifest**.
 
-1. **Docker Packaging (`.dockerignore`, `serving/Dockerfile`):** Built `sentiment-kserve:v1.0.0` on `python:3.11-slim` with baked-in `distilbert-base-uncased-finetuned-sst-2-english` weights implementing:
-   * `.dockerignore`: Excludes `venv/`, `.git/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `docs/`, `tests/`, `*.safetensors`, and `*.pt` from the build context.
-   * `HF_HOME=/app/.cache/huggingface`: Stores pre-cached weights under `/app` instead of `/root/.cache` so `USER mlops` avoids runtime downloads.
-   * CPU-only PyTorch (`https://pytorch.org`): Skips CUDA wheels to keep image size and pull time down.
-   * Layer ordering: Installs PyTorch, installs `kserve`/`fastapi`/`uvicorn`/`pydantic`/`transformers`, and caches weights before `COPY src/` and `COPY serving/` so code edits reuse cached layers.
-   * Non-root runtime: Runs `useradd -m mlops && chown -R mlops:mlops /app` and `USER mlops`, exposing port `8080` with `ENTRYPOINT ["python", "-m", "serving.kserve_model"]`.
+---
 
-2. **Container Verification & Benchmark (`src/utils/benchmark_kserve.py`):** Validated `kserve-test` and saved results to `docs/benchmarks/day06_kserve_cpu_baseline.json` implementing:
-   * Readiness check: Polled `GET /v1/models/sentiment-classifier` via `src/utils/api_health_poller.py` and got `HTTP 200` on attempt `1/15`.
-   * Cold vs. warm behavior: First `:predict` call took `843.34 ms` (`POSITIVE`, `0.9856`) from one-time PyTorch CPU init; 5 warm-up requests cleared that before timing.
-   * Mixed load over `requests.Session()`: Sent 100 sequential requests (`50` single-instance, `50` batch-4) in `4.88 s` at `20.5 req/sec` (`~51.25 texts/sec`) and `0.0%` error rate.
-   * Percentiles: `mean` `48.78 ms`, `p50` `24.46 ms` (single-item half), `p95` `87.9 ms`, and `p99` `93.44 ms` (batch-4 half; `5.54 ms` tail spread).
-   * Sizing caveat: Local Docker exposed multiple host cores, so expect higher latency once pinned to `1` vCPU.
+## Folder Contents
 
-3. **KServe Manifest (`infra/kserve_inferenceservice.yaml`):** Defined `InferenceService/sentiment-classifier` (`serving.kserve.io/v1beta1`) in namespace `mlops-serving` implementing:
-   * Autoscaling: Sets `minReplicas: 1` and `maxReplicas: 3`.
-   * Compute bounds: Requests and limits `cpu: "1"` and `memory: "2Gi"` on container `kserve-container` (`sentiment-kserve:v1.0.0`).
-   * Health probes: Configures readiness (`initialDelaySeconds: 5`, `periodSeconds: 10`) and liveness (`initialDelaySeconds: 15`, `periodSeconds: 20`) on `GET /v1/models/sentiment-classifier:8080`.
-   * EKS readiness: Swap `sentiment-kserve:v1.0.0` for an ECR URI, create `mlops-serving`, install KServe CRDs, and re-test under `--cpus="1" --memory="2g"` with concurrent load.
+```text
+mlops-python-automation-toolkit/
+├── .dockerignore                                  # Excludes venv/, .git/, docs/, tests/, and local weights
+├── serving/Dockerfile                             # CPU PyTorch + pre-cached DistilBERT + non-root mlops user
+├── src/utils/benchmark_kserve.py                  # Warm-up + mixed single/batch-4 KServe latency benchmark
+├── docs/benchmarks/day06_kserve_cpu_baseline.json # Recorded CPU baseline metrics (p95: 87.9 ms)
+├── infra/kserve_inferenceservice.yaml             # Declarative KServe InferenceService (1–3 replicas)
+└── docs/sprint_logs/day06.md                      # Day 06 build, verification, and benchmark guide
+```
 
-## Local Execution
+---
+
+## Production Design Highlights
+
+1. **Baked-In Model Weights (`serving/Dockerfile`):** Pre-downloads `distilbert-base-uncased-finetuned-sst-2-english` into `HF_HOME=/app/.cache/huggingface` during `docker build` so pods start in seconds without runtime HuggingFace downloads or `CrashLoopBackOff` timeouts.
+2. **Layer Caching & Non-Root Security:** Installs CPU-only PyTorch and serving dependencies before `COPY src/` and `COPY serving/` so code edits rebuild in seconds, and switches to unprivileged `USER mlops` (`chown -R mlops:mlops /app`) to meet EKS Pod Security Standards.
+3. **Warm-Up & Mixed-Batch Latency Baseline (`src/utils/benchmark_kserve.py`):** Runs 5 unmeasured warm-up requests (clearing the `843.34 ms` cold PyTorch CPU initialization spike) followed by 100 sequential requests (`50` single-instance, `50` batch-4) over a reused `requests.Session()`, recording `20.5 req/sec`, `p50: 24.46 ms`, `p95: 87.9 ms`, `p99: 93.44 ms`, and `0.0%` errors.
+4. **Declarative KServe Autoscaling Manifest (`infra/kserve_inferenceservice.yaml`):** Configures `InferenceService/sentiment-classifier` in namespace `mlops-serving` with `minReplicas: 1`, `maxReplicas: 3`, `1` CPU / `2Gi` memory limits, and HTTP readiness/liveness probes on `/v1/models/sentiment-classifier:8080`.
+
+---
+
+## How to Run & Test
+
+### 1. Build, Start & Verify Container Readiness
 ```bash
+cd ~/mlops-python-automation-toolkit
+source venv/bin/activate
+
+# Build image and start detached container on port 8080
+docker build -t sentiment-kserve:v1.0.0 -f serving/Dockerfile .
 docker run -d --name kserve-test -p 8080:8080 sentiment-kserve:v1.0.0
+
+# Poll KServe V1 readiness endpoint until HTTP 200
+python src/utils/api_health_poller.py \
+  --url "http://localhost:8080/v1/models/sentiment-classifier" \
+  --retries 15
+```
+
+### 2. Smoke-Test Inference & Run CPU Latency Benchmark
+```bash
+# Send a single KServe V1 prediction request
+curl -s -X POST "http://localhost:8080/v1/models/sentiment-classifier:predict" \
+  -H "Content-Type: application/json" \
+  -d '{"instances": [{"text": "Baked weights started fast!"}]}' \
+  | python3 -m json.tool
+
+# Run 5 warm-up + 100 mixed requests and save baseline JSON
+python src/utils/benchmark_kserve.py \
+  --url "http://localhost:8080/v1/models/sentiment-classifier:predict" \
+  --warmup 5 \
+  --requests 100 \
+  --output docs/benchmarks/day06_kserve_cpu_baseline.json
+
+cat docs/benchmarks/day06_kserve_cpu_baseline.json
+
+# Clean up local test container
+docker stop kserve-test && docker rm kserve-test
+```
+
+### 3. Validate KServe YAML Syntax Locally
+```bash
+python3 -c "import yaml; doc = yaml.safe_load(open('infra/kserve_inferenceservice.yaml')); print(doc['kind'], doc['metadata']['name'])"
 ```
 
