@@ -1,0 +1,21 @@
+text,label
+"Autoscaling handled peak traffic smoothly with zero dropped requests",1
+"Container crashed with OOMKilled error under moderate load",0
+"Latency improved dramatically after caching model weights in memory",1
+"Readiness probe failed and caused deployment rollout to stall",0
+"Canary release promoted cleanly after passing all SLA checks",1
+"Silent data drift caused severe accuracy drop in production",0
+"Fast unit tests caught the validation bug before merge",1
+"Gateway timeout errors spiked when worker pool saturated",0
+"Structured logging simplified tracing across distributed pods",1
+"Missing environment variable crashed the startup script",0
+"Dynamic batching boosted throughput while keeping p95 low",1
+"Training run failed due to corrupted checkpoint artifact",0
+"GitOps workflow synced Kubernetes manifests without manual steps",1
+"Unpinned package version broke the nightly image build",0
+"Model registry gate prevented low F1 model from deploying",1
+"Memory leak forced frequent pod restarts overnight",0
+"Non-root security context passed cluster compliance scan",1
+"Network timeout interrupted S3 dataset synchronization",0
+"Benchmark verified stable p99 latency across mixed payloads",1
+"Null values in input payload triggered unhandled exception",0

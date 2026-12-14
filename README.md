@@ -27,6 +27,7 @@ mlops-python-automation-toolkit/
 | **Day 05** | Production Repo Architecture & Custom KServe Model Wrapper | [`docs/sprint_logs/day05.md`](./docs/sprint_logs/day05.md) |
 | **Day 06** | Dockerized KServe Predictor, K8s Manifest & CPU Baseline (`p95`:`87.9`ms) |[`docs/sprint_logs/day06.md`](./docs/sprint_logs/day06.md) |
 | **Day 07** | KServe Unit Tests, Batch `1`/`8`/`16` Tradeoff & Pinned Serving Deps | [`docs/sprint_logs/day07.md`](./docs/sprint_logs/day07.md) |
+| **Day 08** | MLflow Experiment Tracking, F1 Quality Gate & Model Registry | [`docs/sprint_logs/day08.md`](./docs/sprint_logs/day08.md) |
 
 
 ## 🛠️ Quick Setup

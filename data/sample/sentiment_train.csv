@@ -1,0 +1,49 @@
+text,label
+"Kubernetes autoscaling handled the morning traffic spike effortlessly",1
+"Pod crashed repeatedly with OOMKilled due to memory leak",0
+"Inference latency dropped by 60 percent after ONNX quantization",1
+"Deployment failed because readiness probe timed out on startup",0
+"Automated rollback prevented customer impact during bad release",1
+"Model accuracy degraded silently after upstream schema drift",0
+"CI pipeline ran all unit and integration tests in under ten seconds",1
+"Database connection pool exhausted causing 503 gateway errors",0
+"Zero downtime canary rollout completed smoothly on EKS",1
+"Disk filled up with uncleaned docker layers and crashed the node",0
+"Prometheus alerts caught the p99 latency spike before SLA breach",1
+"Hardcoded AWS credentials leaked in container build logs",0
+"Batch inference throughput doubled with dynamic batching enabled",1
+"Training job stalled for hours waiting on unavailable GPU quota",0
+"Clean Pydantic validation blocked malformed payloads at the edge",1
+"Unhandled exception in preprocessing crashed the worker process",0
+"Baked model weights cut pod cold start from two minutes to four seconds",1
+"S3 bucket policy misconfiguration blocked artifact upload",0
+"Structured JSON logs made root cause debugging trivial",1
+"Memory fragmentation caused intermittent container restarts",0
+"GitOps sync applied cluster manifest changes automatically",1
+"Broken dependency pin broke the production docker build",0
+"Feature store caching eliminated redundant database lookups",1
+"Network partition caused cascading timeouts across microservices",0
+"Model registry promotion gate blocked underperforming checkpoint",1
+"Missing null check triggered runtime TypeError in production",0
+"Spot instance interruption handled gracefully via checkpoint resume",1
+"TLS certificate expiration broke internal service communication",0
+"Load test confirmed zero errors at five hundred requests per second",1
+"Overfitting on small dataset caused poor generalization in staging",0
+"Non-root container execution passed security audit cleanly",1
+"Unbounded queue growth caused severe tail latency degradation",0
+"Reproducible random seed yielded identical evaluation metrics",1
+"Corrupted parquet file aborted the nightly ETL pipeline",0
+"Health check endpoint responded consistently under heavy load",1
+"Race condition in async worker produced inconsistent predictions",0
+"Horizontal pod autoscaler scaled replicas smoothly with CPU load",1
+"Stale cache served outdated model weights for twenty minutes",0
+"Clear runbook documentation speeded up incident resolution",1
+"Missing resource limits allowed noisy neighbor to starve pods",0
+"End to end pipeline finished ahead of schedule with high F1 score",1
+"Serialization mismatch between training and serving skewed outputs",0
+"Lightweight slim base image reduced container pull time dramatically",1
+"Syntax error in YAML manifest rejected by admission webhook",0
+"Metric tracking dashboard clearly compared hyperparameter runs",1
+"Deadlock in data loader froze GPU utilization at zero percent",0
+"Automated drift detector flagged feature distribution shift early",1
+"Unencrypted traffic violated compliance policy during review",0
