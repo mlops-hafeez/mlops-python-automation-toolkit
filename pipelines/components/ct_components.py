@@ -3,6 +3,7 @@ from kfp.dsl import Dataset, Input, Metrics, Model, Output
 
 BASE_IMAGE = "python:3.11-slim"
 COMMON_PACKAGES = ["pandas==2.2.3", "scikit-learn==1.6.1", "joblib==1.4.2"]
+PROMOTE_PACKAGES = ["scikit-learn==1.6.1", "joblib==1.4.2", "boto3>=1.35.0", "mlflow>=2.18.0"]
 
 @dsl.component(base_image=BASE_IMAGE, packages_to_install=COMMON_PACKAGES)
 def prepare_data_op(
@@ -100,4 +101,71 @@ def evaluate_and_gate_op(
     eval_metrics.log_metric("min_f1_threshold", min_f1)
 
     return bool(f1 >= min_f1)
+
+@dsl.component(base_image=BASE_IMAGE, packages_to_install=PROMOTE_PACKAGES)
+def register_or_promote_op(
+    trained_model: Input[Model],
+    eval_metrics: Input[Metrics],
+    model_name: str,
+    model_version: str,
+    s3_bucket: str,
+) -> str:
+    """Compute SHA-256, upload model to S3/MinIO, and promote in MLflow with @champion alias."""
+    import hashlib
+    import os
+    from pathlib import Path
+    import boto3
+    import joblib
+    import mlflow
+    import mlflow.sklearn
+    from mlflow.tracking import MlflowClient
+
+    model_file = Path(trained_model.path)
+    f1_val = float(eval_metrics.metadata.get("f1_score", 0.0))
+
+    # 1. Streamed SHA-256 checksum
+    sha256_hash = hashlib.sha256()
+    with model_file.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            sha256_hash.update(chunk)
+    file_hash = sha256_hash.hexdigest()
+
+    # 2. Upload versioned model artifact to S3 / MinIO
+    s3_key = f"models/{model_name}/{model_version}/model.joblib"
+    s3_client = boto3.client("s3", endpoint_url=os.getenv("S3_ENDPOINT_URL"))
+    s3_client.upload_file(
+        Filename=str(model_file),
+        Bucket=s3_bucket,
+        Key=s3_key,
+        ExtraArgs={
+            "Metadata": {
+                "sha256": file_hash,
+                "f1_score": str(f1_val),
+            }
+        },
+    )
+
+    # 3. Register model in MLflow and assign @champion alias
+    tracking_uri = os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db")
+    mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_experiment(f"{model_name}-ct")
+
+    sk_model = joblib.load(model_file)
+    with mlflow.start_run(run_name=f"kfp-promote-{model_version}"):
+        mlflow.log_param("model_version", model_version)
+        mlflow.log_param("s3_uri", f"s3://{s3_bucket}/{s3_key}")
+        mlflow.log_metric("f1_score", f1_val)
+        mlflow.set_tag("sha256", file_hash)
+
+        model_info = mlflow.sklearn.log_model(sk_model=sk_model, artifact_path="model")
+        mv = mlflow.register_model(model_uri=model_info.model_uri, name=model_name)
+
+        client = MlflowClient()
+        client.set_registered_model_alias(
+            name=model_name,
+            alias="champion",
+            version=mv.version,
+        )
+
+    return f"s3://{s3_bucket}/{s3_key}|v{mv.version}|{file_hash}"
 

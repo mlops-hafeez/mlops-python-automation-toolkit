@@ -2,11 +2,10 @@ import argparse
 import logging
 from pathlib import Path
 from kfp import compiler, dsl
-from kfp.dsl import Input, Model
 from pipelines.components.ct_components import (
-    BASE_IMAGE,
     evaluate_and_gate_op,
     prepare_data_op,
+    register_or_promote_op,
     train_model_op,
 )
 
@@ -15,25 +14,9 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
 )
 
-@dsl.component(base_image=BASE_IMAGE)
-def register_or_promote_op(
-    trained_model: Input[Model],
-    model_name: str = "sentiment-classifier",
-    target_stage: str = "Staging",
-) -> str:
-    """Promotion gate action triggered only when evaluate_and_gate_op returns True."""
-    framework = trained_model.metadata.get("framework", "unknown")
-    c_val = trained_model.metadata.get("C", "unknown")
-    msg = (
-        f"PROMOTION APPROVED: Model '{model_name}' (framework={framework}, C={c_val}) "
-        f"at '{trained_model.path}' is ready for {target_stage}."
-    )
-    print(msg)
-    return msg
-
 @dsl.pipeline(
     name="sentiment-classifier-ct-pipeline",
-    description="Continuous Training & Quality Gate Pipeline with conditional promotion.",
+    description="Continuous Training & Quality Gate Pipeline with S3 publishing and MLflow @champion promotion.",
 )
 def sentiment_ct_pipeline(
     raw_csv_path: str = "data/sample/sentiment_train.csv",
@@ -42,6 +25,8 @@ def sentiment_ct_pipeline(
     max_features: int = 5000,
     min_f1: float = 0.80,
     model_name: str = "sentiment-classifier",
+    model_version: str = "v1.0.0",
+    s3_bucket: str = "mlops-registry",
 ):
     prep_task = prepare_data_op(
         raw_csv_path=raw_csv_path,
@@ -61,11 +46,15 @@ def sentiment_ct_pipeline(
     )
 
     with dsl.If(eval_task.outputs["Output"] == True, name="quality-gate-passed"):
-        register_or_promote_op(
+        promote_task = register_or_promote_op(
             trained_model=train_task.outputs["trained_model"],
+            eval_metrics=eval_task.outputs["eval_metrics"],
             model_name=model_name,
-            target_stage="Staging",
+            model_version=model_version,
+            s3_bucket=s3_bucket,
         )
+        # Never cache promotion/registry actions in KFP
+        promote_task.set_caching_options(False)
 
 def compile_pipeline(output_path: Path):
     output_path.parent.mkdir(parents=True, exist_ok=True)

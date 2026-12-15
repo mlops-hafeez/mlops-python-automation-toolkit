@@ -1,36 +1,44 @@
 # PIPELINE DEFINITION
 # Name: sentiment-classifier-ct-pipeline
-# Description: Continuous Training & Quality Gate Pipeline with conditional promotion.
+# Description: Continuous Training & Quality Gate Pipeline with S3 publishing and MLflow @champion promotion.
 # Inputs:
 #    c_param: float [Default: 2.0]
 #    max_features: int [Default: 5000.0]
 #    min_f1: float [Default: 0.8]
 #    model_name: str [Default: 'sentiment-classifier']
+#    model_version: str [Default: 'v1.0.0']
 #    raw_csv_path: str [Default: 'data/sample/sentiment_train.csv']
+#    s3_bucket: str [Default: 'mlops-registry']
 #    test_size: float [Default: 0.2]
 components:
   comp-condition-1:
     dag:
       tasks:
         register-or-promote-op:
-          cachingOptions:
-            enableCache: true
+          cachingOptions: {}
           componentRef:
             name: comp-register-or-promote-op
           inputs:
             artifacts:
+              eval_metrics:
+                componentInputArtifact: pipelinechannel--evaluate-and-gate-op-eval_metrics
               trained_model:
                 componentInputArtifact: pipelinechannel--train-model-op-trained_model
             parameters:
               model_name:
                 componentInputParameter: pipelinechannel--model_name
-              target_stage:
-                runtimeValue:
-                  constant: Staging
+              model_version:
+                componentInputParameter: pipelinechannel--model_version
+              s3_bucket:
+                componentInputParameter: pipelinechannel--s3_bucket
           taskInfo:
             name: register-or-promote-op
     inputDefinitions:
       artifacts:
+        pipelinechannel--evaluate-and-gate-op-eval_metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
         pipelinechannel--train-model-op-trained_model:
           artifactType:
             schemaTitle: system.Model
@@ -39,6 +47,10 @@ components:
         pipelinechannel--evaluate-and-gate-op-Output:
           parameterType: BOOLEAN
         pipelinechannel--model_name:
+          parameterType: STRING
+        pipelinechannel--model_version:
+          parameterType: STRING
+        pipelinechannel--s3_bucket:
           parameterType: STRING
   comp-evaluate-and-gate-op:
     executorLabel: exec-evaluate-and-gate-op
@@ -94,18 +106,20 @@ components:
     executorLabel: exec-register-or-promote-op
     inputDefinitions:
       artifacts:
+        eval_metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
         trained_model:
           artifactType:
             schemaTitle: system.Model
             schemaVersion: 0.0.1
       parameters:
         model_name:
-          defaultValue: sentiment-classifier
-          isOptional: true
           parameterType: STRING
-        target_stage:
-          defaultValue: Staging
-          isOptional: true
+        model_version:
+          parameterType: STRING
+        s3_bucket:
           parameterType: STRING
     outputDefinitions:
       parameters:
@@ -237,9 +251,10 @@ deploymentSpec:
         - -c
         - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
-          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
-          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
-          $0\" \"$@\"\n"
+          \ python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.6.1'\
+          \ 'joblib==1.4.2' 'boto3>=1.35.0' 'mlflow>=2.18.0'  &&  python3 -m pip install\
+          \ --quiet --no-warn-script-location 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5;\
+          \ python_version<\"3.9\"' && \"$0\" \"$@\"\n"
         - sh
         - -ec
         - 'program_path=$(mktemp -d)
@@ -252,14 +267,36 @@ deploymentSpec:
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
           \ *\n\ndef register_or_promote_op(\n    trained_model: Input[Model],\n \
-          \   model_name: str = \"sentiment-classifier\",\n    target_stage: str =\
-          \ \"Staging\",\n) -> str:\n    \"\"\"Promotion gate action triggered only\
-          \ when evaluate_and_gate_op returns True.\"\"\"\n    framework = trained_model.metadata.get(\"\
-          framework\", \"unknown\")\n    c_val = trained_model.metadata.get(\"C\"\
-          , \"unknown\")\n    msg = (\n        f\"PROMOTION APPROVED: Model '{model_name}'\
-          \ (framework={framework}, C={c_val}) \"\n        f\"at '{trained_model.path}'\
-          \ is ready for {target_stage}.\"\n    )\n    print(msg)\n    return msg\n\
-          \n"
+          \   eval_metrics: Input[Metrics],\n    model_name: str,\n    model_version:\
+          \ str,\n    s3_bucket: str,\n) -> str:\n    \"\"\"Compute SHA-256, upload\
+          \ model to S3/MinIO, and promote in MLflow with @champion alias.\"\"\"\n\
+          \    import hashlib\n    import os\n    from pathlib import Path\n    import\
+          \ boto3\n    import joblib\n    import mlflow\n    import mlflow.sklearn\n\
+          \    from mlflow.tracking import MlflowClient\n\n    model_file = Path(trained_model.path)\n\
+          \    f1_val = float(eval_metrics.metadata.get(\"f1_score\", 0.0))\n\n  \
+          \  # 1. Streamed SHA-256 checksum\n    sha256_hash = hashlib.sha256()\n\
+          \    with model_file.open(\"rb\") as f:\n        for chunk in iter(lambda:\
+          \ f.read(65536), b\"\"):\n            sha256_hash.update(chunk)\n    file_hash\
+          \ = sha256_hash.hexdigest()\n\n    # 2. Upload versioned model artifact\
+          \ to S3 / MinIO\n    s3_key = f\"models/{model_name}/{model_version}/model.joblib\"\
+          \n    s3_client = boto3.client(\"s3\", endpoint_url=os.getenv(\"S3_ENDPOINT_URL\"\
+          ))\n    s3_client.upload_file(\n        Filename=str(model_file),\n    \
+          \    Bucket=s3_bucket,\n        Key=s3_key,\n        ExtraArgs={\n     \
+          \       \"Metadata\": {\n                \"sha256\": file_hash,\n      \
+          \          \"f1_score\": str(f1_val),\n            }\n        },\n    )\n\
+          \n    # 3. Register model in MLflow and assign @champion alias\n    tracking_uri\
+          \ = os.getenv(\"MLFLOW_TRACKING_URI\", \"sqlite:///mlflow.db\")\n    mlflow.set_tracking_uri(tracking_uri)\n\
+          \    mlflow.set_experiment(f\"{model_name}-ct\")\n\n    sk_model = joblib.load(model_file)\n\
+          \    with mlflow.start_run(run_name=f\"kfp-promote-{model_version}\"):\n\
+          \        mlflow.log_param(\"model_version\", model_version)\n        mlflow.log_param(\"\
+          s3_uri\", f\"s3://{s3_bucket}/{s3_key}\")\n        mlflow.log_metric(\"\
+          f1_score\", f1_val)\n        mlflow.set_tag(\"sha256\", file_hash)\n\n \
+          \       model_info = mlflow.sklearn.log_model(sk_model=sk_model, artifact_path=\"\
+          model\")\n        mv = mlflow.register_model(model_uri=model_info.model_uri,\
+          \ name=model_name)\n\n        client = MlflowClient()\n        client.set_registered_model_alias(\n\
+          \            name=model_name,\n            alias=\"champion\",\n       \
+          \     version=mv.version,\n        )\n\n    return f\"s3://{s3_bucket}/{s3_key}|v{mv.version}|{file_hash}\"\
+          \n\n"
         image: python:3.11-slim
     exec-train-model-op:
       container:
@@ -304,7 +341,8 @@ deploymentSpec:
           \    trained_model.metadata[\"train_rows\"] = len(train_df)\n\n"
         image: python:3.11-slim
 pipelineInfo:
-  description: Continuous Training & Quality Gate Pipeline with conditional promotion.
+  description: Continuous Training & Quality Gate Pipeline with S3 publishing and
+    MLflow @champion promotion.
   name: sentiment-classifier-ct-pipeline
 root:
   dag:
@@ -317,6 +355,10 @@ root:
         - train-model-op
         inputs:
           artifacts:
+            pipelinechannel--evaluate-and-gate-op-eval_metrics:
+              taskOutputArtifact:
+                outputArtifactKey: eval_metrics
+                producerTask: evaluate-and-gate-op
             pipelinechannel--train-model-op-trained_model:
               taskOutputArtifact:
                 outputArtifactKey: trained_model
@@ -328,6 +370,10 @@ root:
                 producerTask: evaluate-and-gate-op
             pipelinechannel--model_name:
               componentInputParameter: model_name
+            pipelinechannel--model_version:
+              componentInputParameter: model_version
+            pipelinechannel--s3_bucket:
+              componentInputParameter: s3_bucket
         taskInfo:
           name: quality-gate-passed
         triggerPolicy:
@@ -407,8 +453,16 @@ root:
         defaultValue: sentiment-classifier
         isOptional: true
         parameterType: STRING
+      model_version:
+        defaultValue: v1.0.0
+        isOptional: true
+        parameterType: STRING
       raw_csv_path:
         defaultValue: data/sample/sentiment_train.csv
+        isOptional: true
+        parameterType: STRING
+      s3_bucket:
+        defaultValue: mlops-registry
         isOptional: true
         parameterType: STRING
       test_size:
