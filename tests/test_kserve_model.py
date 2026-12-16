@@ -1,6 +1,7 @@
 import pytest
 from kserve.errors import InvalidInput
 from serving.kserve_model import MODEL_VERSION, SentimentKServeModel
+from serving.model_loader import LoadedModelWrapper
 
 def make_stub_model() -> SentimentKServeModel:
     model = SentimentKServeModel("sentiment-classifier")
@@ -8,7 +9,14 @@ def make_stub_model() -> SentimentKServeModel:
     def fake_classifier(inputs: list[str]) -> list[dict]:
         return [{"label": "POSITIVE", "score": 0.991234} for _ in inputs]
 
-    model.classifier = fake_classifier
+    model.model_wrapper = LoadedModelWrapper(
+        predict_fn=fake_classifier,
+        model_name="sentiment-classifier",
+        model_source="stub",
+        resolved_version=MODEL_VERSION,
+        sha256_verified=True,
+    )
+    model.model_version = MODEL_VERSION
     model.ready = True
     return model
 

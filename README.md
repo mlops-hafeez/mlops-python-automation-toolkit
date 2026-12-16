@@ -28,6 +28,9 @@ mlops-python-automation-toolkit/
 | **Day 06** | Dockerized KServe Predictor, K8s Manifest & CPU Baseline (`p95`:`87.9`ms) |[`docs/sprint_logs/day06.md`](./docs/sprint_logs/day06.md) |
 | **Day 07** | KServe Unit Tests, Batch `1`/`8`/`16` Tradeoff & Pinned Serving Deps | [`docs/sprint_logs/day07.md`](./docs/sprint_logs/day07.md) |
 | **Day 08** | MLflow Experiment Tracking, F1 Quality Gate & Model Registry | [`docs/sprint_logs/day08.md`](./docs/sprint_logs/day08.md) |
+| **Day 09** | Kubeflow Pipelines (KFP v2) Components, Conditional DAG & YAML Compiler | [`docs/sprint_logs/day09.md`](./docs/sprint_logs/day09.md) |
+| **Day 10** | KFP v2 Promotion Gate, S3 Checksum Publishing & MLflow `@champion` Alias | [`docs/sprint_logs/day10.md`](./docs/sprint_logs/day10.md) |
+| **Day 11** | Dynamic MLflow `@champion` Model Loader & SHA-256 Checksum Guardrail | [`docs/sprint_logs/day11.md`](./docs/sprint_logs/day11.md) |
 
 
 ## 🛠️ Quick Setup

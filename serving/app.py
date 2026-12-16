@@ -3,7 +3,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
-from transformers import pipeline
+from serving.model_loader import LoadedModelWrapper, load_active_model
 from serving.schemas import (
     BatchPredictRequest,
     BatchPredictResponse,
@@ -13,88 +13,87 @@ from serving.schemas import (
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
+    format="%(asctime)s - %(levelname)s - %(message)s",
 )
-
-MODEL_NAME = "distilbert-base-uncased-finetuned-sst-2-english"
-MODEL_VERSION = "distilbert-sst2-v1.0.0"
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Load model weights once on startup and release resources on shutdown."""
-    logging.info(f"Loading HuggingFace model '{MODEL_NAME}' into memory...")
+    """Load active model once on startup via model_loader and release on shutdown."""
+    logging.info("Loading active sentiment model into memory...")
     start_load = time.perf_counter()
-    app.state.classifier = pipeline("sentiment-analysis", model=MODEL_NAME)
+    wrapper = load_active_model()
     load_time = time.perf_counter() - start_load
-    logging.info(f"Model '{MODEL_NAME}' loaded successfully in {load_time:.2f}s.")
+
+    app.state.model_wrapper = wrapper
+    logging.info(
+        f"Model '{wrapper.resolved_version}' loaded in {load_time:.2f}s (source={wrapper.model_source})."
+    )
 
     yield
 
     logging.info("Shutting down inference service and releasing model resources...")
-    app.state.classifier = None
-
+    app.state.model_wrapper = None
 
 app = FastAPI(
     title="MLOps Sentiment Inference Service",
-    description="Production FastAPI wrapper around HuggingFace DistilBERT with K8s probes.",
-    version="1.0.0",
+    description="Production FastAPI wrapper supporting HuggingFace, MLflow @champion, and verified S3 artifacts.",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
+def _get_wrapper(request: Request) -> LoadedModelWrapper:
+    wrapper = getattr(request.app.state, "model_wrapper", None)
+    if wrapper is None:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    return wrapper
 
 @app.get("/health", tags=["Kubernetes Probes"])
 def liveness_probe():
     """Kubernetes Liveness Probe: confirms the web server process is alive."""
     return {"status": "alive"}
 
-
 @app.get("/ready", tags=["Kubernetes Probes"])
 def readiness_probe(request: Request):
     """Kubernetes Readiness Probe: confirms model weights are loaded before routing traffic."""
-    classifier = getattr(request.app.state, "classifier", None)
-    if classifier is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-    return {"status": "ready", "model_version": MODEL_VERSION}
+    wrapper = _get_wrapper(request)
+    return {"status": "ready", "model_version": wrapper.resolved_version}
 
+@app.get("/v1/models/sentiment-classifier/metadata", tags=["Model Metadata"])
+@app.get("/model-info", tags=["Model Metadata"])
+def model_metadata(request: Request):
+    """Expose active model source, resolved registry version, and SHA-256 verification status."""
+    wrapper = _get_wrapper(request)
+    return wrapper.metadata()
 
 @app.post("/predict", response_model=PredictResponse, tags=["Inference"])
 def predict(payload: PredictRequest, request: Request):
-    classifier = getattr(request.app.state, "classifier", None)
-    if classifier is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
+    wrapper = _get_wrapper(request)
     req_id = payload.request_id or str(uuid.uuid4())
     start_time = time.perf_counter()
 
-    prediction = classifier(payload.text)[0]
+    prediction = wrapper.predict_texts([payload.text])[0]
     latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
 
-    # Privacy-safe structured log (never log raw user text/PII in production)
     logging.info(
-        f"Inference | request_id={req_id} | text_length={len(payload.text)} "
-        f"| label={prediction['label']} | latency_ms={latency_ms}"
+        f"Inference | request_id={req_id} | version={wrapper.resolved_version} "
+        f"| text_length={len(payload.text)} | label={prediction['label']} | latency_ms={latency_ms}"
     )
 
     return PredictResponse(
         request_id=req_id,
         label=prediction["label"],
         score=round(float(prediction["score"]), 4),
-        model_version=MODEL_VERSION,
+        model_version=wrapper.resolved_version,
         latency_ms=latency_ms,
     )
 
-
 @app.post("/predict/batch", response_model=BatchPredictResponse, tags=["Inference"])
 def predict_batch(payload: BatchPredictRequest, request: Request):
-    classifier = getattr(request.app.state, "classifier", None)
-    if classifier is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
+    wrapper = _get_wrapper(request)
     batch_id = payload.request_id or str(uuid.uuid4())
     start_time = time.perf_counter()
 
-    raw_predictions = classifier(payload.texts)
+    raw_predictions = wrapper.predict_texts(payload.texts)
     batch_latency_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
     per_item_latency_ms = round(batch_latency_ms / len(payload.texts), 2)
 
@@ -103,15 +102,15 @@ def predict_batch(payload: BatchPredictRequest, request: Request):
             request_id=f"{batch_id}-{idx}",
             label=pred["label"],
             score=round(float(pred["score"]), 4),
-            model_version=MODEL_VERSION,
+            model_version=wrapper.resolved_version,
             latency_ms=per_item_latency_ms,
         )
         for idx, pred in enumerate(raw_predictions)
     ]
 
     logging.info(
-        f"Batch Inference | request_id={batch_id} | batch_size={len(payload.texts)} "
-        f"| batch_latency_ms={batch_latency_ms}"
+        f"Batch Inference | request_id={batch_id} | version={wrapper.resolved_version} "
+        f"| batch_size={len(payload.texts)} | batch_latency_ms={batch_latency_ms}"
     )
 
     return BatchPredictResponse(
