@@ -1,9 +1,10 @@
 from kfp import dsl
-from kfp.dsl import Dataset, Input, Metrics, Model, Output
+from kfp.dsl import Dataset, HTML, Input, Metrics, Model, Output
 
 BASE_IMAGE = "python:3.11-slim"
 COMMON_PACKAGES = ["pandas==2.2.3", "scikit-learn==1.6.1", "joblib==1.4.2"]
 PROMOTE_PACKAGES = ["scikit-learn==1.6.1", "joblib==1.4.2", "boto3>=1.35.0", "mlflow>=2.18.0"]
+DRIFT_PACKAGES = ["pandas==2.2.3", "evidently>=0.4.30"]
 
 @dsl.component(base_image=BASE_IMAGE, packages_to_install=COMMON_PACKAGES)
 def prepare_data_op(
@@ -168,4 +169,77 @@ def register_or_promote_op(
         )
 
     return f"s3://{s3_bucket}/{s3_key}|v{mv.version}|{file_hash}"
+
+@dsl.component(base_image=BASE_IMAGE, packages_to_install=DRIFT_PACKAGES)
+def detect_drift_op(
+    reference_dataset: Input[Dataset],
+    production_dataset: Input[Dataset],
+    drift_report: Output[HTML],
+    drift_threshold: float = 0.5,
+) -> bool:
+    """Run Evidently DataDriftPreset, save HTML dashboard artifact, and return True if drift exceeds threshold."""
+    import pandas as pd
+
+    try:
+        from evidently import Report
+        from evidently.presets import DataDriftPreset
+        evidently_v7 = True
+    except ImportError:
+        from evidently.metric_preset import DataDriftPreset
+        from evidently.report import Report
+        evidently_v7 = False
+
+    def _featurize(df: pd.DataFrame, is_ref: bool) -> pd.DataFrame:
+        out = pd.DataFrame()
+        clean = df["text"].astype(str).str.strip()
+        out["text_length"] = (
+            df["text_length"].astype(float)
+            if "text_length" in df.columns
+            else clean.str.len().astype(float)
+        )
+        out["word_count"] = clean.str.split().str.len().astype(float)
+        if "predicted_label" in df.columns:
+            out["predicted_label"] = df["predicted_label"].astype(int)
+        elif is_ref and "label" in df.columns:
+            out["predicted_label"] = df["label"].astype(int)
+        if "confidence" in df.columns:
+            out["confidence"] = df["confidence"].astype(float)
+        elif is_ref:
+            out["confidence"] = 0.92
+        return out
+
+    ref_df = _featurize(pd.read_csv(reference_dataset.path), is_ref=True)
+    cur_df = _featurize(pd.read_csv(production_dataset.path), is_ref=False)
+    shared = [c for c in ref_df.columns if c in cur_df.columns]
+
+    report = Report(metrics=[DataDriftPreset()])
+    if evidently_v7:
+        snapshot = report.run(reference_data=ref_df[shared], current_data=cur_df[shared])
+        snapshot.save_html(drift_report.path)
+        rep_dict = snapshot.dict()
+    else:
+        report.run(reference_data=ref_df[shared], current_data=cur_df[shared])
+        report.save_html(drift_report.path)
+        rep_dict = report.as_dict()
+
+    dataset_drift = False
+    drift_share = 0.0
+    for entry in rep_dict.get("metrics", []):
+        m_id = (
+            str(entry.get("metric_name", ""))
+            or str(entry.get("metric", ""))
+            or str(entry.get("metric_id", ""))
+        )
+        res = entry.get("result") if "result" in entry else entry.get("value")
+        if "DatasetDriftMetric" in m_id and isinstance(res, dict):
+            dataset_drift = bool(res.get("dataset_drift", False))
+            drift_share = float(res.get("share_of_drifted_columns", 0.0))
+        if "DriftedColumnsCount" in m_id and isinstance(res, dict):
+            drift_share = float(res.get("share", drift_share))
+            if float(res.get("count", 0.0)) > 0 and drift_share >= 0.5:
+                dataset_drift = True
+
+    drift_report.metadata["dataset_drift"] = dataset_drift
+    drift_report.metadata["drift_share"] = drift_share
+    return bool(dataset_drift or (drift_share >= drift_threshold))
 

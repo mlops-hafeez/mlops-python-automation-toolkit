@@ -31,6 +31,8 @@ mlops-python-automation-toolkit/
 | **Day 09** | Kubeflow Pipelines (KFP v2) Components, Conditional DAG & YAML Compiler | [`docs/sprint_logs/day09.md`](./docs/sprint_logs/day09.md) |
 | **Day 10** | KFP v2 Promotion Gate, S3 Checksum Publishing & MLflow `@champion` Alias | [`docs/sprint_logs/day10.md`](./docs/sprint_logs/day10.md) |
 | **Day 11** | Dynamic MLflow `@champion` Model Loader & SHA-256 Checksum Guardrail | [`docs/sprint_logs/day11.md`](./docs/sprint_logs/day11.md) |
+| **Day 12** | Champion-vs-Challenger Evaluation Gate & Instant Alias Rollback | [`docs/sprint_logs/day12.md`](./docs/sprint_logs/day12.md) |
+| **Day 13** | Evidently AI Drift Detection & KFP Continuous Training Trigger | [`docs/sprint_logs/day13.md`](./docs/sprint_logs/day13.md) |
 
 
 ## 🛠️ Quick Setup

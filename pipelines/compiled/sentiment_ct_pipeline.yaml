@@ -1,17 +1,117 @@
 # PIPELINE DEFINITION
 # Name: sentiment-classifier-ct-pipeline
-# Description: Continuous Training & Quality Gate Pipeline with S3 publishing and MLflow @champion promotion.
+# Description: Drift-Triggered Continuous Training & Quality Gate Pipeline with S3 & MLflow promotion.
 # Inputs:
 #    c_param: float [Default: 2.0]
+#    drift_threshold: float [Default: 0.5]
 #    max_features: int [Default: 5000.0]
 #    min_f1: float [Default: 0.8]
 #    model_name: str [Default: 'sentiment-classifier']
 #    model_version: str [Default: 'v1.0.0']
+#    prod_csv_path: str [Default: 'data/sample/prod_inference_logs.csv']
 #    raw_csv_path: str [Default: 'data/sample/sentiment_train.csv']
 #    s3_bucket: str [Default: 'mlops-registry']
 #    test_size: float [Default: 0.2]
 components:
   comp-condition-1:
+    dag:
+      tasks:
+        condition-2:
+          componentRef:
+            name: comp-condition-2
+          dependentTasks:
+          - evaluate-and-gate-op
+          - train-model-op
+          inputs:
+            artifacts:
+              pipelinechannel--evaluate-and-gate-op-eval_metrics:
+                taskOutputArtifact:
+                  outputArtifactKey: eval_metrics
+                  producerTask: evaluate-and-gate-op
+              pipelinechannel--train-model-op-trained_model:
+                taskOutputArtifact:
+                  outputArtifactKey: trained_model
+                  producerTask: train-model-op
+            parameters:
+              pipelinechannel--detect-drift-op-Output:
+                componentInputParameter: pipelinechannel--detect-drift-op-Output
+              pipelinechannel--evaluate-and-gate-op-Output:
+                taskOutputParameter:
+                  outputParameterKey: Output
+                  producerTask: evaluate-and-gate-op
+              pipelinechannel--model_name:
+                componentInputParameter: pipelinechannel--model_name
+              pipelinechannel--model_version:
+                componentInputParameter: pipelinechannel--model_version
+              pipelinechannel--s3_bucket:
+                componentInputParameter: pipelinechannel--s3_bucket
+          taskInfo:
+            name: quality-gate-passed
+          triggerPolicy:
+            condition: inputs.parameter_values['pipelinechannel--evaluate-and-gate-op-Output']
+              == true
+        evaluate-and-gate-op:
+          cachingOptions:
+            enableCache: true
+          componentRef:
+            name: comp-evaluate-and-gate-op
+          dependentTasks:
+          - train-model-op
+          inputs:
+            artifacts:
+              eval_dataset:
+                componentInputArtifact: pipelinechannel--prepare-data-op-eval_dataset
+              trained_model:
+                taskOutputArtifact:
+                  outputArtifactKey: trained_model
+                  producerTask: train-model-op
+            parameters:
+              min_f1:
+                componentInputParameter: pipelinechannel--min_f1
+          taskInfo:
+            name: evaluate-and-gate-op
+        train-model-op:
+          cachingOptions:
+            enableCache: true
+          componentRef:
+            name: comp-train-model-op
+          inputs:
+            artifacts:
+              train_dataset:
+                componentInputArtifact: pipelinechannel--prepare-data-op-train_dataset
+            parameters:
+              c_param:
+                componentInputParameter: pipelinechannel--c_param
+              max_features:
+                componentInputParameter: pipelinechannel--max_features
+          taskInfo:
+            name: train-model-op
+    inputDefinitions:
+      artifacts:
+        pipelinechannel--prepare-data-op-eval_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        pipelinechannel--prepare-data-op-train_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        pipelinechannel--c_param:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--detect-drift-op-Output:
+          parameterType: BOOLEAN
+        pipelinechannel--max_features:
+          parameterType: NUMBER_INTEGER
+        pipelinechannel--min_f1:
+          parameterType: NUMBER_DOUBLE
+        pipelinechannel--model_name:
+          parameterType: STRING
+        pipelinechannel--model_version:
+          parameterType: STRING
+        pipelinechannel--s3_bucket:
+          parameterType: STRING
+  comp-condition-2:
     dag:
       tasks:
         register-or-promote-op:
@@ -44,6 +144,8 @@ components:
             schemaTitle: system.Model
             schemaVersion: 0.0.1
       parameters:
+        pipelinechannel--detect-drift-op-Output:
+          parameterType: BOOLEAN
         pipelinechannel--evaluate-and-gate-op-Output:
           parameterType: BOOLEAN
         pipelinechannel--model_name:
@@ -52,6 +154,32 @@ components:
           parameterType: STRING
         pipelinechannel--s3_bucket:
           parameterType: STRING
+  comp-detect-drift-op:
+    executorLabel: exec-detect-drift-op
+    inputDefinitions:
+      artifacts:
+        production_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+        reference_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        drift_threshold:
+          defaultValue: 0.5
+          isOptional: true
+          parameterType: NUMBER_DOUBLE
+    outputDefinitions:
+      artifacts:
+        drift_report:
+          artifactType:
+            schemaTitle: system.HTML
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: BOOLEAN
   comp-evaluate-and-gate-op:
     executorLabel: exec-evaluate-and-gate-op
     inputDefinitions:
@@ -78,6 +206,18 @@ components:
       parameters:
         Output:
           parameterType: BOOLEAN
+  comp-load-production-logs-op:
+    executorLabel: exec-load-production-logs-op
+    inputDefinitions:
+      parameters:
+        prod_csv_path:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        production_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
   comp-prepare-data-op:
     executorLabel: exec-prepare-data-op
     inputDefinitions:
@@ -150,6 +290,75 @@ components:
             schemaVersion: 0.0.1
 deploymentSpec:
   executors:
+    exec-detect-drift-op:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - detect_drift_op
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \ 'evidently>=0.4.30'  &&  python3 -m pip install --quiet --no-warn-script-location\
+          \ 'kfp==2.18.3' '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"\
+          3.9\"' && \"$0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef detect_drift_op(\n    reference_dataset: Input[Dataset],\n  \
+          \  production_dataset: Input[Dataset],\n    drift_report: Output[HTML],\n\
+          \    drift_threshold: float = 0.5,\n) -> bool:\n    \"\"\"Run Evidently\
+          \ DataDriftPreset, save HTML dashboard artifact, and return True if drift\
+          \ exceeds threshold.\"\"\"\n    import pandas as pd\n\n    try:\n      \
+          \  from evidently import Report\n        from evidently.presets import DataDriftPreset\n\
+          \        evidently_v7 = True\n    except ImportError:\n        from evidently.metric_preset\
+          \ import DataDriftPreset\n        from evidently.report import Report\n\
+          \        evidently_v7 = False\n\n    def _featurize(df: pd.DataFrame, is_ref:\
+          \ bool) -> pd.DataFrame:\n        out = pd.DataFrame()\n        clean =\
+          \ df[\"text\"].astype(str).str.strip()\n        out[\"text_length\"] = (\n\
+          \            df[\"text_length\"].astype(float)\n            if \"text_length\"\
+          \ in df.columns\n            else clean.str.len().astype(float)\n      \
+          \  )\n        out[\"word_count\"] = clean.str.split().str.len().astype(float)\n\
+          \        if \"predicted_label\" in df.columns:\n            out[\"predicted_label\"\
+          ] = df[\"predicted_label\"].astype(int)\n        elif is_ref and \"label\"\
+          \ in df.columns:\n            out[\"predicted_label\"] = df[\"label\"].astype(int)\n\
+          \        if \"confidence\" in df.columns:\n            out[\"confidence\"\
+          ] = df[\"confidence\"].astype(float)\n        elif is_ref:\n           \
+          \ out[\"confidence\"] = 0.92\n        return out\n\n    ref_df = _featurize(pd.read_csv(reference_dataset.path),\
+          \ is_ref=True)\n    cur_df = _featurize(pd.read_csv(production_dataset.path),\
+          \ is_ref=False)\n    shared = [c for c in ref_df.columns if c in cur_df.columns]\n\
+          \n    report = Report(metrics=[DataDriftPreset()])\n    if evidently_v7:\n\
+          \        snapshot = report.run(reference_data=ref_df[shared], current_data=cur_df[shared])\n\
+          \        snapshot.save_html(drift_report.path)\n        rep_dict = snapshot.dict()\n\
+          \    else:\n        report.run(reference_data=ref_df[shared], current_data=cur_df[shared])\n\
+          \        report.save_html(drift_report.path)\n        rep_dict = report.as_dict()\n\
+          \n    dataset_drift = False\n    drift_share = 0.0\n    for entry in rep_dict.get(\"\
+          metrics\", []):\n        m_id = (\n            str(entry.get(\"metric_name\"\
+          , \"\"))\n            or str(entry.get(\"metric\", \"\"))\n            or\
+          \ str(entry.get(\"metric_id\", \"\"))\n        )\n        res = entry.get(\"\
+          result\") if \"result\" in entry else entry.get(\"value\")\n        if \"\
+          DatasetDriftMetric\" in m_id and isinstance(res, dict):\n            dataset_drift\
+          \ = bool(res.get(\"dataset_drift\", False))\n            drift_share = float(res.get(\"\
+          share_of_drifted_columns\", 0.0))\n        if \"DriftedColumnsCount\" in\
+          \ m_id and isinstance(res, dict):\n            drift_share = float(res.get(\"\
+          share\", drift_share))\n            if float(res.get(\"count\", 0.0)) >\
+          \ 0 and drift_share >= 0.5:\n                dataset_drift = True\n\n  \
+          \  drift_report.metadata[\"dataset_drift\"] = dataset_drift\n    drift_report.metadata[\"\
+          drift_share\"] = drift_share\n    return bool(dataset_drift or (drift_share\
+          \ >= drift_threshold))\n\n"
+        image: python:3.11-slim
     exec-evaluate-and-gate-op:
       container:
         args:
@@ -192,6 +401,39 @@ deploymentSpec:
           , f1)\n    eval_metrics.log_metric(\"accuracy\", acc)\n    eval_metrics.log_metric(\"\
           precision\", prec)\n    eval_metrics.log_metric(\"recall\", rec)\n    eval_metrics.log_metric(\"\
           min_f1_threshold\", min_f1)\n\n    return bool(f1 >= min_f1)\n\n"
+        image: python:3.11-slim
+    exec-load-production-logs-op:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - load_production_logs_op
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'pandas==2.2.3'\
+          \  &&  python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef load_production_logs_op(\n    prod_csv_path: str,\n    production_dataset:\
+          \ Output[Dataset],\n):\n    \"\"\"Ingest production inference logs into\
+          \ a typed KFP Dataset artifact.\"\"\"\n    import pandas as pd\n\n    df\
+          \ = pd.read_csv(prod_csv_path)\n    df.to_csv(production_dataset.path, index=False)\n\
+          \    production_dataset.metadata[\"row_count\"] = len(df)\n\n"
         image: python:3.11-slim
     exec-prepare-data-op:
       container:
@@ -341,8 +583,8 @@ deploymentSpec:
           \    trained_model.metadata[\"train_rows\"] = len(train_df)\n\n"
         image: python:3.11-slim
 pipelineInfo:
-  description: Continuous Training & Quality Gate Pipeline with S3 publishing and
-    MLflow @champion promotion.
+  description: Drift-Triggered Continuous Training & Quality Gate Pipeline with S3
+    & MLflow promotion.
   name: sentiment-classifier-ct-pipeline
 root:
   dag:
@@ -351,23 +593,29 @@ root:
         componentRef:
           name: comp-condition-1
         dependentTasks:
-        - evaluate-and-gate-op
-        - train-model-op
+        - detect-drift-op
+        - prepare-data-op
         inputs:
           artifacts:
-            pipelinechannel--evaluate-and-gate-op-eval_metrics:
+            pipelinechannel--prepare-data-op-eval_dataset:
               taskOutputArtifact:
-                outputArtifactKey: eval_metrics
-                producerTask: evaluate-and-gate-op
-            pipelinechannel--train-model-op-trained_model:
+                outputArtifactKey: eval_dataset
+                producerTask: prepare-data-op
+            pipelinechannel--prepare-data-op-train_dataset:
               taskOutputArtifact:
-                outputArtifactKey: trained_model
-                producerTask: train-model-op
+                outputArtifactKey: train_dataset
+                producerTask: prepare-data-op
           parameters:
-            pipelinechannel--evaluate-and-gate-op-Output:
+            pipelinechannel--c_param:
+              componentInputParameter: c_param
+            pipelinechannel--detect-drift-op-Output:
               taskOutputParameter:
                 outputParameterKey: Output
-                producerTask: evaluate-and-gate-op
+                producerTask: detect-drift-op
+            pipelinechannel--max_features:
+              componentInputParameter: max_features
+            pipelinechannel--min_f1:
+              componentInputParameter: min_f1
             pipelinechannel--model_name:
               componentInputParameter: model_name
             pipelinechannel--model_version:
@@ -375,33 +623,43 @@ root:
             pipelinechannel--s3_bucket:
               componentInputParameter: s3_bucket
         taskInfo:
-          name: quality-gate-passed
+          name: drift-detected-retrain
         triggerPolicy:
-          condition: inputs.parameter_values['pipelinechannel--evaluate-and-gate-op-Output']
+          condition: inputs.parameter_values['pipelinechannel--detect-drift-op-Output']
             == true
-      evaluate-and-gate-op:
-        cachingOptions:
-          enableCache: true
+      detect-drift-op:
+        cachingOptions: {}
         componentRef:
-          name: comp-evaluate-and-gate-op
+          name: comp-detect-drift-op
         dependentTasks:
+        - load-production-logs-op
         - prepare-data-op
-        - train-model-op
         inputs:
           artifacts:
-            eval_dataset:
+            production_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: production_dataset
+                producerTask: load-production-logs-op
+            reference_dataset:
               taskOutputArtifact:
                 outputArtifactKey: eval_dataset
                 producerTask: prepare-data-op
-            trained_model:
-              taskOutputArtifact:
-                outputArtifactKey: trained_model
-                producerTask: train-model-op
           parameters:
-            min_f1:
-              componentInputParameter: min_f1
+            drift_threshold:
+              componentInputParameter: drift_threshold
         taskInfo:
-          name: evaluate-and-gate-op
+          name: detect-drift-op
+      load-production-logs-op:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-load-production-logs-op
+        inputs:
+          parameters:
+            prod_csv_path:
+              componentInputParameter: prod_csv_path
+        taskInfo:
+          name: load-production-logs-op
       prepare-data-op:
         cachingOptions:
           enableCache: true
@@ -415,30 +673,14 @@ root:
               componentInputParameter: test_size
         taskInfo:
           name: prepare-data-op
-      train-model-op:
-        cachingOptions:
-          enableCache: true
-        componentRef:
-          name: comp-train-model-op
-        dependentTasks:
-        - prepare-data-op
-        inputs:
-          artifacts:
-            train_dataset:
-              taskOutputArtifact:
-                outputArtifactKey: train_dataset
-                producerTask: prepare-data-op
-          parameters:
-            c_param:
-              componentInputParameter: c_param
-            max_features:
-              componentInputParameter: max_features
-        taskInfo:
-          name: train-model-op
   inputDefinitions:
     parameters:
       c_param:
         defaultValue: 2.0
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+      drift_threshold:
+        defaultValue: 0.5
         isOptional: true
         parameterType: NUMBER_DOUBLE
       max_features:
@@ -455,6 +697,10 @@ root:
         parameterType: STRING
       model_version:
         defaultValue: v1.0.0
+        isOptional: true
+        parameterType: STRING
+      prod_csv_path:
+        defaultValue: data/sample/prod_inference_logs.csv
         isOptional: true
         parameterType: STRING
       raw_csv_path:
