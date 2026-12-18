@@ -1,0 +1,6 @@
+aws_region          = "us-east-1"
+project_name        = "mlops-sentiment"
+environment         = "prod"
+bucket_prefix       = "your-unique-org-prefix"
+ecr_repository_name = "sentiment-kserve"
+

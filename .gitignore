@@ -234,3 +234,11 @@ mlruns/
 mlartifacts/
 artifacts/
 mlflow.db
+
+# Terraform state & local caches
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl

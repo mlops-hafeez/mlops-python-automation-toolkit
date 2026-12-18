@@ -33,6 +33,8 @@ mlops-python-automation-toolkit/
 | **Day 11** | Dynamic MLflow `@champion` Model Loader & SHA-256 Checksum Guardrail | [`docs/sprint_logs/day11.md`](./docs/sprint_logs/day11.md) |
 | **Day 12** | Champion-vs-Challenger Evaluation Gate & Instant Alias Rollback | [`docs/sprint_logs/day12.md`](./docs/sprint_logs/day12.md) |
 | **Day 13** | Evidently AI Drift Detection & KFP Continuous Training Trigger | [`docs/sprint_logs/day13.md`](./docs/sprint_logs/day13.md) |
+| **Day 14** | End-to-End CT Loop Orchestrator & Closed-Loop Smoke Tests | [`docs/sprint_logs/day14.md`](./docs/sprint_logs/day14.md) |
+| **Day 15** | Hardened Terraform Modules: S3 Artifact Store & Immutable ECR | [`docs/sprint_logs/day15.md`](./docs/sprint_logs/day15.md) |
 
 
 ## 🛠️ Quick Setup
