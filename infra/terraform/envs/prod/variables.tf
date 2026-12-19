@@ -16,6 +16,18 @@ variable "environment" {
   default     = "prod"
 }
 
+variable "cluster_name" {
+  description = "EKS cluster name"
+  type        = string
+  default     = "mlops-sentiment-eks-prod"
+}
+
+variable "public_access_cidrs" {
+  description = "Restricted CIDR blocks allowed to access EKS public endpoint"
+  type        = list(string)
+  default     = ["203.0.113.0/24"]
+}
+
 variable "bucket_prefix" {
   description = "Globally unique S3 bucket prefix for model artifacts"
   type        = string

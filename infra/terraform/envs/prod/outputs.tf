@@ -1,3 +1,28 @@
+output "vpc_id" {
+  description = "Provisioned MLOps VPC ID"
+  value       = module.vpc.vpc_id
+}
+
+output "private_subnet_ids" {
+  description = "Private subnet IDs hosting EKS nodes and KServe pods"
+  value       = module.vpc.private_subnet_ids
+}
+
+output "eks_cluster_name" {
+  description = "Provisioned EKS cluster name"
+  value       = module.eks.cluster_name
+}
+
+output "eks_cluster_endpoint" {
+  description = "EKS Kubernetes API server endpoint"
+  value       = module.eks.cluster_endpoint
+}
+
+output "eks_oidc_provider_arn" {
+  description = "EKS OIDC Identity Provider ARN for Day 17 IRSA roles"
+  value       = module.eks.oidc_provider_arn
+}
+
 output "artifact_bucket_id" {
   description = "Provisioned S3 artifact store bucket name"
   value       = module.mlops_artifact_store.bucket_id
