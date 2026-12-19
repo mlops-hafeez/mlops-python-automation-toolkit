@@ -52,3 +52,18 @@ module "kserve_ecr" {
   untagged_expire_days = 7
 }
 
+module "eks_irsa" {
+  source = "../../modules/eks_irsa"
+
+  project_name        = var.project_name
+  environment         = var.environment
+  oidc_provider_arn   = module.eks.oidc_provider_arn
+  oidc_provider_url   = module.eks.oidc_provider_url
+  artifact_bucket_arn = module.mlops_artifact_store.bucket_arn
+  ecr_repository_arn  = module.kserve_ecr.repository_arn
+  kserve_namespace    = "mlops-serving"
+  kserve_sa_name      = "kserve-predictor-sa"
+  kfp_namespace       = "kubeflow"
+  kfp_sa_name         = "kfp-pipeline-runner-sa"
+}
+

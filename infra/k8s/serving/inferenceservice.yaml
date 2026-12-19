@@ -1,0 +1,71 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: sentiment-classifier
+  namespace: mlops-serving
+  labels:
+    app: sentiment-classifier
+    model-alias: champion
+  annotations:
+    # Concurrency-based Knative/KEDA autoscaling target (10 concurrent requests per pod)
+    autoscaling.knative.dev/metric: "concurrency"
+    autoscaling.knative.dev/target: "10"
+spec:
+  predictor:
+    serviceAccountName: kserve-predictor-sa
+    minReplicas: 1
+    maxReplicas: 4
+    scaleTarget: 10
+    # Uncomment below to schedule GPU models onto Day 16 tainted g5.xlarge GPU nodes:
+    # nodeSelector:
+    #   workload: gpu-inference
+    # tolerations:
+    #   - key: "nvidia.com"
+    #     operator: "Exists"
+    #     effect: "NO_SCHEDULE"
+    containers:
+      - name: kserve-container
+        image: sentiment-kserve:v1.0.0
+        imagePullPolicy: IfNotPresent
+        ports:
+          - containerPort: 8080
+            protocol: TCP
+        env:
+          - name: MODEL_SOURCE
+            value: "huggingface"
+          - name: MODEL_NAME
+            value: "distilbert-base-uncased-finetuned-sst-2-english"
+          - name: MODEL_VERSION
+            value: "distilbert-sst2-v1.0.0"
+        resources:
+          requests:
+            cpu: "500m"
+            memory: "1536Mi"
+          limits:
+            cpu: "1"
+            memory: "2Gi"
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          capabilities:
+            drop:
+              - ALL
+        readinessProbe:
+          httpGet:
+            path: /v1/models/sentiment-classifier
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /v1/models/sentiment-classifier
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          timeoutSeconds: 3
+          failureThreshold: 3
+

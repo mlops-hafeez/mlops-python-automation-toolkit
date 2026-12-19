@@ -48,3 +48,13 @@ output "ecr_repository_arn" {
   value       = module.kserve_ecr.repository_arn
 }
 
+output "kserve_irsa_role_arn" {
+  description = "Least-privilege IRSA Role ARN for KServe predictor pods"
+  value       = module.eks_irsa.kserve_irsa_role_arn
+}
+
+output "kfp_irsa_role_arn" {
+  description = "Scoped IRSA Role ARN for Kubeflow Pipelines runner pods"
+  value       = module.eks_irsa.kfp_irsa_role_arn
+}
+
