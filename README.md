@@ -1,3 +1,6 @@
+[![CI Quality Gate](https://github.com/mlops-hafeez/mlops-python-automation-toolkit/actions/workflows/ci-quality-gate.yml/badge.svg)](https://github.com/mlops-hafeez/mlops-python-automation-toolkit/actions/workflows/ci-quality-gate.yml)
+
+
 # MLOps Python Automation Toolkit
 
 Production-grade Python automation scripts, FastAPI/KServe inference services, and CI/CD pipelines for MLOps workflows.
@@ -37,6 +40,16 @@ mlops-python-automation-toolkit/
 | **Day 15** | Hardened Terraform Modules: S3 Artifact Store & Immutable ECR | [`docs/sprint_logs/day15.md`](./docs/sprint_logs/day15.md) |
 | **Day 16** | Production Multi-AZ VPC & Hardened EKS Cluster (GPU Taints & OIDC) | [`docs/sprint_logs/day16.md`](./docs/sprint_logs/day16.md) |
 | **Day 17** | Least-Privilege IRSA Terraform Module & Hardened KServe K8s Manifests | [`docs/sprint_logs/day17.md`](./docs/sprint_logs/day17.md) |
+| **Day 18** | Parallel GitHub Actions CI Gate (`pytest`, KFP Compiler, Checkov & Docker Smoke Test) | [`docs/sprint_logs/day18.md`](./docs/sprint_logs/day18.md) |
+
+## ⚙️ Automated CI/CD Architecture (`.github/workflows/ci-quality-gate.yml`)
+
+Every Pull Request and push to `main` triggers three parallel quality gates before any artifact or infrastructure change is promoted:
+
+1. **`ml-code-and-kfp-tests`:** Installs CPU-only PyTorch, executes all 23 `pytest` unit/integration/E2E tests, compiles `pipelines/sentiment_ct_pipeline.py` into KFP v2 IR YAML, and uploads the verified spec as a build artifact.
+2. **`iac-and-k8s-security-gate`:** Runs `terraform fmt -check`, `terraform validate` ($0 AWS cost), YAML schema assertions, and `checkov` policy scanning across all Terraform modules and Kubernetes manifests.
+3. **`serving-container-smoke-test`:** Builds `serving/Dockerfile`, launches the container, polls `/v1/models/sentiment-classifier` readiness via `api_health_poller.py`, and asserts a valid HTTP `200` `:predict` response.
+
 
 
 ## 🛠️ Quick Setup

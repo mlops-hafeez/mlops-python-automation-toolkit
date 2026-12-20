@@ -1,0 +1,165 @@
+name: CI Quality Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # ============================================================================
+  # Job 1: Python Unit/E2E Tests & KFP v2 DAG Compilation
+  # ============================================================================
+  ml-code-and-kfp-tests:
+    name: ML Tests & KFP v2 Compiler
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install CPU-only PyTorch and project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir \
+            --extra-index-url https://pytorch.org \
+            -r requirements.txt
+
+      - name: Run full pytest suite (Unit, Registry, Drift & Closed-Loop E2E)
+        run: |
+          python -m pytest -v --tb=short
+
+      - name: Compile KFP v2 Continuous Training DAG to IR YAML
+        run: |
+          python -m pipelines.sentiment_ct_pipeline
+          test -f pipelines/compiled/sentiment_ct_pipeline.yaml
+
+      - name: Upload compiled KFP v2 IR YAML artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kfp-v2-sentiment-ct-pipeline
+          path: pipelines/compiled/sentiment_ct_pipeline.yaml
+          retention-days: 14
+
+  # ============================================================================
+  # Job 2: Terraform & Kubernetes Static Security Gate (Checkov)
+  # ============================================================================
+  iac-and-k8s-security-gate:
+    name: Terraform & K8s Security Gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      - name: Check Terraform formatting
+        run: |
+          terraform fmt -check -recursive infra/terraform
+
+      - name: Initialize & validate Terraform modules ($0 AWS cost)
+        working-directory: infra/terraform/envs/prod
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Set up Python for Checkov & YAML validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Checkov & PyYAML
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir checkov pyyaml
+
+      - name: Validate Kubernetes manifest YAML schemas
+        run: |
+          python -c '
+          import glob, yaml
+          for path in sorted(glob.glob("infra/k8s/**/*.yaml", recursive=True)):
+              for doc in yaml.safe_load_all(open(path)):
+                  if doc:
+                      assert "apiVersion" in doc and "kind" in doc, f"Invalid K8s manifest: {path}"
+                      print("OK:", path, "->", doc["kind"], doc["metadata"]["name"])
+          '
+
+      - name: Run Checkov security & compliance scan (Terraform + Kubernetes)
+        run: |
+          checkov -d infra/ \
+            --framework terraform kubernetes \
+            --skip-check CKV_AWS_18,CKV_AWS_144,CKV2_AWS_62,CKV_AWS_39,CKV_AWS_158,CKV_AWS_338,CKV_AWS_394,CKV2_AWS_64,CKV_K8S_38
+
+  # ============================================================================
+  # Job 3: KServe Container Build & Live Inference Smoke Test
+  # ============================================================================
+  serving-container-smoke-test:
+    name: Serving Container Build & Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python for health poller
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requests for health poller
+        run: |
+          pip install --no-cache-dir requests
+
+      - name: Build KServe predictor Docker image
+        run: |
+          docker build -t sentiment-kserve:${{ github.sha }} -f serving/Dockerfile .
+
+      - name: Start KServe container & verify readiness + :predict endpoint
+        run: |
+          docker run -d --name ci-kserve -p 8080:8080 sentiment-kserve:${{ github.sha }}
+
+          python src/utils/api_health_poller.py \
+            --url "http://localhost:8080/v1/models/sentiment-classifier" \
+            --retries 15
+
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "http://localhost:8080/v1/models/sentiment-classifier:predict" \
+            -H "Content-Type: application/json" \
+            -d '{"instances": [{"text": "GitHub Actions CI smoke test passed!"}]}')
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+
+          echo "HTTP Status: $HTTP_CODE"
+          echo "Response Body: $BODY"
+
+          test "$HTTP_CODE" -eq 200
+          echo "$BODY" | python -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          assert "predictions" in data and len(data["predictions"]) == 1
+          pred = data["predictions"][0]
+          assert pred["label"] in ("POSITIVE", "NEGATIVE")
+          assert 0.0 <= pred["score"] <= 1.0
+          print("Verified prediction payload:", pred)
+          '
+
+      - name: Clean up CI test container
+        if: always()
+        run: |
+          docker rm -f ci-kserve || true
+
