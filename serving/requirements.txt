@@ -1,3 +1,5 @@
+boto3==1.35.49
+mlflow==3.1.0
 torch==2.15.0
 kserve==0.21.0
 fastapi==0.165.2
