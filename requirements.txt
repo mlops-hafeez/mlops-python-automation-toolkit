@@ -26,7 +26,6 @@ cachetools==5.5.2
 certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.5.3
-checkov==3.4.15
 click==8.5.1
 click-option-group==0.5.7
 cloudevents==1.13.0
@@ -136,7 +135,7 @@ opentelemetry-sdk==1.46.1
 opentelemetry-semantic-conventions==0.67b1
 orjson==3.13.0
 packageurl-python==0.13.4
-packaging==24.2
+packaging>=24.0
 pandas==2.3.3
 patsy==1.0.3
 pillow==13.0.0
