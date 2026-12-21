@@ -110,10 +110,19 @@ def build_metadata_router(model: SentimentKServeModel) -> APIRouter:
 
     return router
 
+## if __name__ == "__main__":
+##    model = SentimentKServeModel("sentiment-classifier")
+##    model.load()
+##    server = kserve.ModelServer()
+##    server.app.include_router(build_metadata_router(model))
+##    server.start([model])
+
 if __name__ == "__main__":
     model = SentimentKServeModel("sentiment-classifier")
     model.load()
     server = kserve.ModelServer()
-    server.app.include_router(build_metadata_router(model))
+    rest_app = getattr(server, "app", None) or getattr(getattr(server, "_rest_server", None), "app", None)
+    if rest_app is not None:
+        rest_app.include_router(build_metadata_router(model))
     server.start([model])
 
