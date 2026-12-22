@@ -67,3 +67,14 @@ module "eks_irsa" {
   kfp_sa_name         = "kfp-pipeline-runner-sa"
 }
 
+module "github_oidc" {
+  source = "../../modules/github_oidc"
+
+  project_name        = var.project_name
+  environment         = var.environment
+  github_repo         = "mlops-hafeez/mlops-python-automation-toolkit"
+  ecr_repository_arn  = module.kserve_ecr.repository_arn
+  artifact_bucket_arn = module.mlops_artifact_store.bucket_arn
+  eks_cluster_arn     = module.eks.cluster_arn
+}
+

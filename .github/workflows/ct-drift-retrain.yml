@@ -1,0 +1,99 @@
+name: CT Drift Detection & Automated Retraining
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force_retrain:
+        description: "Bypass drift threshold and force model retraining"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+services:
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    env:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - 9000:9000
+    options: server /tmp/data
+
+jobs:
+  closed-loop-ct-orchestrator:
+    name: Drift Check & Closed-Loop Retraining
+    runs-on: ubuntu-latest
+
+    env:
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_DEFAULT_REGION: us-east-1
+      S3_ENDPOINT_URL: http://localhost:9000
+      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install CPU-only PyTorch and pipeline dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir \
+            --extra-index-url https://pytorch.org \
+            -r requirements.txt
+
+      - name: Bootstrap local S3/MinIO model registry bucket
+        run: |
+          python -c '
+          import time, boto3
+          s3 = boto3.client("s3", endpoint_url="http://localhost:9000")
+          for _ in range(10):
+              try:
+                  s3.create_bucket(Bucket="mlops-registry")
+                  print("Bucket mlops-registry ready.")
+                  break
+              except Exception:
+                  time.sleep(2)
+          '
+
+      - name: Run closed-loop CT orchestrator (Drift -> Train -> Gate -> Champion/Challenger)
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ github.event.inputs.force_retrain }}" = "true" ]; then
+            FORCE_FLAG="--force-retrain"
+          fi
+          python -m pipelines.run_ct_loop \
+            --reference-csv data/sample/sentiment_eval.csv \
+            --prod-logs-csv data/sample/prod_inference_logs.csv \
+            --train-csv data/sample/sentiment_train.csv \
+            --eval-csv data/sample/sentiment_eval.csv \
+            --golden-csv data/sample/sentiment_eval.csv \
+            --min-f1 0.70 \
+            $FORCE_FLAG
+          cat artifacts/ct_run_summary.json
+
+      - name: Upload CT audit reports & drift dashboard artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ct-loop-audit-reports-${{ github.run_number }}
+          path: |
+            artifacts/ct_run_summary.json
+            artifacts/drift_report.html
+            artifacts/drift_summary.json
+            artifacts/champion_challenger_report.json
+          if-no-files-found: warn
+          retention-days: 30
+

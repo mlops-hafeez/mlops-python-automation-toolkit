@@ -1,3 +1,8 @@
+output "cluster_arn" {
+  description = "ARN of the provisioned Amazon EKS cluster"
+  value       = aws_eks_cluster.this.arn
+}
+
 output "cluster_name" {
   description = "Provisioned EKS cluster name"
   value       = aws_eks_cluster.this.name

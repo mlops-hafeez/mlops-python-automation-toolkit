@@ -58,3 +58,8 @@ output "kfp_irsa_role_arn" {
   value       = module.eks_irsa.kfp_irsa_role_arn
 }
 
+output "github_cd_role_arn" {
+  description = "Keyless OIDC IAM Role ARN for GitHub Actions CD deployments"
+  value       = module.github_oidc.github_cd_role_arn
+}
+

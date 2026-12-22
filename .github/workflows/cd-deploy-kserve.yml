@@ -1,0 +1,140 @@
+name: CD Deploy KServe (OIDC + Trivy)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Immutable container tag to build and deploy (e.g., v1.1.0)"
+        required: false
+        default: "v1.1.0"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  ECR_REPOSITORY: sentiment-kserve
+  EKS_CLUSTER_NAME: mlops-sentiment-eks-prod
+  KSERVE_NAMESPACE: mlops-serving
+  MODEL_NAME: sentiment-classifier
+
+jobs:
+  # ============================================================================
+  # Job 1: Build Immutable Image, Run Trivy CVE Scan & Push to Amazon ECR
+  # ============================================================================
+  build-scan-and-push-ecr:
+    name: Build, Trivy Scan & Push ECR
+    runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve immutable image tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.image_tag }}" ]; then
+            TAG="${{ github.event.inputs.image_tag }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved immutable tag: $TAG"
+
+      - name: Build KServe predictor container image
+        run: |
+          docker build -t ${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.image_tag }} -f serving/Dockerfile .
+
+      - name: Run Trivy container vulnerability scan (Fail on CRITICAL CVEs)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "${{ env.ECR_REPOSITORY }}:${{ steps.meta.outputs.image_tag }}"
+          format: "table"
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: "os,library"
+          severity: "CRITICAL"
+
+      - name: Configure AWS credentials via GitHub OIDC (Keyless)
+        if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR & push immutable image tag
+        if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Tag and push image to Amazon ECR
+        if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          IMAGE_TAG: ${{ steps.meta.outputs.image_tag }}
+        run: |
+          docker tag ${{ env.ECR_REPOSITORY }}:${IMAGE_TAG} ${ECR_REGISTRY}/${{ env.ECR_REPOSITORY }}:${IMAGE_TAG}
+          docker push ${ECR_REGISTRY}/${{ env.ECR_REPOSITORY }}:${IMAGE_TAG}
+
+  # ============================================================================
+  # Job 2: Deploy to Amazon EKS, Run SLA Benchmark & Auto-Rollback on Failure
+  # ============================================================================
+  deploy-kserve-and-verify:
+    name: Deploy KServe & Post-Deploy SLA Gate
+    runs-on: ubuntu-latest
+    needs: build-scan-and-push-ecr
+    if: ${{ vars.AWS_DEPLOY_ENABLED == 'true' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 for health & SLA verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install verification & rollback dependencies
+        run: |
+          pip install --no-cache-dir requests mlflow boto3
+
+      - name: Configure AWS credentials via GitHub OIDC (Keyless)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Update kubeconfig & deploy KServe manifests to EKS
+        env:
+          IMAGE_TAG: ${{ needs.build-scan-and-push-ecr.outputs.image_tag }}
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+          kubectl apply -f infra/k8s/base/namespaces-and-sa.yaml
+          kubectl apply -f infra/k8s/serving/poddisruptionbudget.yaml
+          sed "s|sentiment-kserve:v1.0.0|${{ secrets.ECR_REGISTRY }}/sentiment-kserve:${IMAGE_TAG}|g" \
+            infra/k8s/serving/inferenceservice.yaml | kubectl apply -f -
+          kubectl wait --for=condition=Ready inferenceservice/${{ env.MODEL_NAME }} \
+            -n ${{ env.KSERVE_NAMESPACE }} --timeout=180s
+
+      - name: Run post-deploy health poller & p95 latency SLA benchmark
+        run: |
+          KSERVE_URL=$(kubectl get inferenceservice ${{ env.MODEL_NAME }} -n ${{ env.KSERVE_NAMESPACE }} -o jsonpath='{.status.url}')
+          python src/utils/api_health_poller.py --url "${KSERVE_URL}/v1/models/${{ env.MODEL_NAME }}" --retries 15
+          python serving/benchmark_kserve.py --url "${KSERVE_URL}/v1/models/${{ env.MODEL_NAME }}:predict" --requests 30 --concurrency 5
+
+      - name: Automatic alias rollback on deployment or SLA failure
+        if: failure()
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+        run: |
+          python -m src.utils.rollback_model \
+            --model-name ${{ env.MODEL_NAME }} \
+            --target-alias previous-champion \
+            --reason "Automated CD post-deploy SLA/health failure on ${{ needs.build-scan-and-push-ecr.outputs.image_tag }}"
+

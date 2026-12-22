@@ -51,6 +51,9 @@ Every Pull Request and push to `main` triggers three parallel quality gates befo
 3. **`serving-container-smoke-test`:** Builds `serving/Dockerfile`, launches the container, polls `/v1/models/sentiment-classifier` readiness via `api_health_poller.py`, and asserts a valid HTTP `200` `:predict` response.
 
 
+| **Day 19** | Keyless AWS OIDC CD Pipeline (Trivy/ECR/EKS) & Scheduled CT Workflow | [`docs/sprint_logs/day19.md`](./docs/sprint_logs/day19.md) |
+
+
 
 ## 🛠️ Quick Setup
 
