@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentiment-predictor
+  namespace: mlops-serving
+  labels:
+    app: sentiment-predictor
+    serving.kserve.io/inferenceservice: sentiment-classifier
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: sentiment-predictor
+  template:
+    metadata:
+      labels:
+        app: sentiment-predictor
+        serving.kserve.io/inferenceservice: sentiment-classifier
+    spec:
+      serviceAccountName: kserve-predictor-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kserve-container
+          image: sentiment-kserve:v1.1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: MODEL_SOURCE
+              value: "huggingface"
+            - name: MODEL_NAME
+              value: "distilbert-base-uncased-finetuned-sst-2-english"
+            - name: MODEL_VERSION
+              value: "distilbert-sst2-v1.0.0"
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "1"
+              memory: "2Gi"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /v1/models/sentiment-classifier
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /v1/models/sentiment-classifier
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sentiment-predictor
+  namespace: mlops-serving
+  labels:
+    app: sentiment-predictor
+spec:
+  type: ClusterIP
+  selector:
+    app: sentiment-predictor
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+      protocol: TCP
+

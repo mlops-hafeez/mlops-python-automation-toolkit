@@ -1,0 +1,25 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentiment-predictor
+  namespace: mlops-serving
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: kserve-container
+          imagePullPolicy: Never
+          env:
+            - name: MODEL_SOURCE
+              value: "huggingface"
+            - name: MODEL_VERSION
+              value: "distilbert-sst2-v1.0.0-dev"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "768Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+

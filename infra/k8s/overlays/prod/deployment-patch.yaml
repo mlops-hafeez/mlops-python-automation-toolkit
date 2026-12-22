@@ -1,0 +1,29 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentiment-predictor
+  namespace: mlops-serving
+spec:
+  replicas: 2
+  template:
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - name: kserve-container
+          image: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/sentiment-kserve:v1.1.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MODEL_SOURCE
+              value: "mlflow_registry"
+            - name: MODEL_NAME
+              value: "sentiment-classifier"
+            - name: MODEL_ALIAS
+              value: "champion"
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+

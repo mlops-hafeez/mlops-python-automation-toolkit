@@ -52,6 +52,7 @@ Every Pull Request and push to `main` triggers three parallel quality gates befo
 
 
 | **Day 19** | Keyless AWS OIDC CD Pipeline (Trivy/ECR/EKS) & Scheduled CT Workflow | [`docs/sprint_logs/day19.md`](./docs/sprint_logs/day19.md) |
+| **Day 20** | Kustomize Overlays (`dev` vs `prod`) & Local Kind Cluster Deployment | [`docs/sprint_logs/day20.md`](./docs/sprint_logs/day20.md) |
 
 
 
