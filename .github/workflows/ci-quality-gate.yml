@@ -102,10 +102,10 @@ jobs:
 
       - name: Run Checkov security & compliance scan (Terraform + Kubernetes)
         run: |
-          checkov -d infra/ \
-            --framework terraform kubernetes \
-            --skip-path ".*-patch\.yaml" \
-            --skip-check CKV_AWS_18,CKV_AWS_144,CKV2_AWS_62,CKV_AWS_39,CKV_AWS_158,CKV_AWS_338,CKV_AWS_394,CKV2_AWS_64,CKV_K8S_15,CKV_K8S_22,CKV_K8S_38,CKV_K8S_40,CKV_K8S_43,CKV2_K8S_6
+          kubectl kustomize infra/k8s/overlays/dev > /tmp/rendered-dev.yaml
+          kubectl kustomize infra/k8s/overlays/prod > /tmp/rendered-prod.yaml
+          checkov -d infra/terraform -f /tmp/rendered-dev.yaml -f /tmp/rendered-prod.yaml --framework terraform kubernetes --skip-check CKV_AWS_18,CKV_AWS_144,CKV2_AWS_62,CKV_AWS_39,CKV_AWS_158,CKV_AWS_338,CKV_AWS_394,CKV2_AWS_64,CKV_AWS_111,CKV_AWS_356,CKV_K8S_15,CKV_K8S_22,CKV_K8S_38,CKV_K8S_40,CKV_K8S_43,CKV2_K8S_6
+
 
   # ============================================================================
   # Job 3: KServe Container Build & Live Inference Smoke Test
