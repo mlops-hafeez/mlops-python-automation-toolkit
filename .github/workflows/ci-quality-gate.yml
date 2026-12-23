@@ -109,7 +109,7 @@ jobs:
           for path in ["/tmp/rendered-dev.yaml", "/tmp/rendered-prod.yaml"]:
               docs = [d for d in yaml.safe_load_all(open(path)) if d]
               assert len(docs) >= 4, f"Expected >= 4 rendered resources in {path}, got {len(docs)}"
-              print("Rendered OK:", path, "->", [f"{d[\"kind\"]}/{d[\"metadata\"][\"name\"]}" for d in docs])
+              print("Rendered OK:", path, "->", [f"{d["kind"]}/{d["metadata"]["name"]}" for d in docs])
           '
 
       - name: Run Checkov security & compliance scan (Terraform + Kubernetes)
