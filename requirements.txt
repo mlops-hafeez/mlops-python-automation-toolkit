@@ -135,7 +135,7 @@ opentelemetry-sdk==1.46.1
 opentelemetry-semantic-conventions==0.67b1
 orjson==3.13.0
 packageurl-python==0.13.4
-packaging>=24.0
+packaging==24.2
 pandas==2.3.3
 patsy==1.0.3
 pillow==13.0.0

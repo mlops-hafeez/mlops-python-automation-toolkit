@@ -1,0 +1,22 @@
+apiVersion: coreos.com
+kind: ServiceMonitor
+metadata:
+  name: sentiment-predictor-sm
+  namespace: mlops-serving
+  labels:
+    app: sentiment-predictor
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: sentiment-predictor
+  namespaceSelector:
+    matchNames:
+      - mlops-serving
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+      scheme: http
+

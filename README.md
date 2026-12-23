@@ -54,6 +54,7 @@ Every Pull Request and push to `main` triggers three parallel quality gates befo
 | **Day 19** | Keyless AWS OIDC CD Pipeline (Trivy/ECR/EKS) & Scheduled CT Workflow | [`docs/sprint_logs/day19.md`](./docs/sprint_logs/day19.md) |
 | **Day 20** | Kustomize Overlays (`dev` vs `prod`) & Local Kind Cluster Deployment | [`docs/sprint_logs/day20.md`](./docs/sprint_logs/day20.md) |
 | **Day 21** | CI/CD Hardening, Post-Deploy SLA Rollback Gate & Week 3 Closeout | [`docs/sprint_logs/day21.md`](./docs/sprint_logs/day21.md) |
+| **Day 22** | Custom Prometheus ML Metrics (`GET /metrics`) & Kubernetes `ServiceMonitor` | [`docs/sprint_logs/day22.md`](./docs/sprint_logs/day22.md) |
 
 
 ## Quick Setup
