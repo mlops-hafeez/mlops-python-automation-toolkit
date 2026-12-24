@@ -1,0 +1,77 @@
+apiVersion: coreos.com
+kind: PrometheusRule
+metadata:
+  name: sentiment-predictor-ml-alerts
+  namespace: mlops-serving
+  labels:
+    app: sentiment-predictor
+    release: prometheus
+spec:
+  groups:
+    - name: mlops.sentiment.sla.and.drift
+      interval: 30s
+      rules:
+        - alert: HighInferenceP95Latency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum(rate(mlops_inference_latency_seconds_bucket[5m])) by (le, model_name)
+            ) > 0.25
+          for: 3m
+          labels:
+            severity: critical
+            domain: ml-serving
+          annotations:
+            summary: "High p95 inference latency on {{ $labels.model_name }}"
+            description: "95th percentile inference latency has exceeded 250ms (current: {{ $value | humanizeDuration }}) for 3 minutes."
+
+        - alert: HighInferenceErrorRate
+          expr: |
+            (
+              sum(rate(mlops_inference_requests_total{status="error"}[5m])) by (model_name)
+              /
+              clamp_min(sum(rate(mlops_inference_requests_total[5m])) by (model_name), 1e-9)
+            ) > 0.02
+          for: 2m
+          labels:
+            severity: critical
+            domain: ml-serving
+          annotations:
+            summary: "Inference error rate > 2% on {{ $labels.model_name }}"
+            description: "More than 2% of inference requests are failing (current error ratio: {{ $value | humanizePercentage }})."
+
+        - alert: SilentPredictionClassSkew
+          expr: |
+            (
+              sum(rate(mlops_prediction_class_total{predicted_label="POSITIVE"}[15m])) by (model_name)
+              /
+              clamp_min(sum(rate(mlops_prediction_class_total[15m])) by (model_name), 1e-9)
+            ) > 0.90
+            or
+            (
+              sum(rate(mlops_prediction_class_total{predicted_label="POSITIVE"}[15m])) by (model_name)
+              /
+              clamp_min(sum(rate(mlops_prediction_class_total[15m])) by (model_name), 1e-9)
+            ) < 0.10
+          for: 10m
+          labels:
+            severity: warning
+            domain: ml-drift
+          annotations:
+            summary: "Silent prediction class skew detected on {{ $labels.model_name }}"
+            description: "Positive prediction ratio is outside [10%, 90%] over 15m (current: {{ $value | humanizePercentage }}) despite HTTP 200 responses."
+
+        - alert: LowModelConfidenceDrift
+          expr: |
+            histogram_quantile(
+              0.50,
+              sum(rate(mlops_prediction_confidence_bucket[15m])) by (le, model_name)
+            ) < 0.75
+          for: 10m
+          labels:
+            severity: warning
+            domain: ml-drift
+          annotations:
+            summary: "Median prediction confidence dropped below 0.75 on {{ $labels.model_name }}"
+            description: "Median prediction confidence fell to {{ $value | printf \"%.3f\" }}, indicating potential OOD input shift. Trigger Evidently drift check."
+
