@@ -1,0 +1,74 @@
+apiVersion: serving.kserve.io/v1beta1
+kind: InferenceService
+metadata:
+  name: llm-vllm-predictor
+  namespace: mlops-serving
+  labels:
+    app: llm-vllm-predictor
+    runtime: vllm
+    workload-type: genai-gpu
+  annotations:
+    serving.kserve.io/enable-prometheus-scraping: "true"
+    autoscaling.knative.dev/min-scale: "1"
+    autoscaling.knative.dev/max-scale: "3"
+    autoscaling.knative.dev/target: "16"
+spec:
+  predictor:
+    serviceAccountName: kserve-predictor-sa
+    nodeSelector:
+      workload: gpu-inference
+    tolerations:
+      - key: "nvidia.com"
+        operator: "Equal"
+        value: "true"
+        effect: "NoSchedule"
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 2Gi
+      - name: hf-cache
+        emptyDir:
+          sizeLimit: 10Gi
+    model:
+      modelFormat:
+        name: vllm
+      protocolVersion: v2
+      runtime: kserve-huggingfaceserver
+      storageUri: "s3://mlops-sentiment-registry-prod/models/llama-3-8b-instruct-awq"
+      args:
+        - "--model_name=llama-3-8b-instruct-awq"
+        - "--quantization=awq"
+        - "--dtype=float16"
+        - "--max-model-len=4096"
+        - "--gpu-memory-utilization=0.90"
+        - "--enable-prefix-caching"
+      resources:
+        requests:
+          cpu: "4"
+          memory: "16Gi"
+          nvidia.com: "1"
+        limits:
+          cpu: "8"
+          memory: "24Gi"
+          nvidia.com: "1"
+      volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        - name: hf-cache
+          mountPath: /tmp/hf-cache
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: false
+        capabilities:
+          drop:
+            - ALL
+
