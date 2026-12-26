@@ -57,6 +57,8 @@ Every Pull Request and push to `main` triggers three parallel quality gates befo
 | **Day 22** | Custom Prometheus ML Metrics (`GET /metrics`) & Kubernetes `ServiceMonitor` | [`docs/sprint_logs/day22.md`](./docs/sprint_logs/day22.md) |
 | **Day 23** | Prometheus ML Alerting Rules, Grafana Dashboard-as-Code & Live Compose Stack | [`docs/sprint_logs/day23.md`](./docs/sprint_logs/day23.md) |
 | **Day 24** | GenAI / LLM Serving Infrastructure (`vLLM`, `PagedAttention`, MIG vs. Time-Slicing) | [`docs/sprint_logs/day24.md`](./docs/sprint_logs/day24.md) |
+| **Day 25** | Add Master Design Architecture Diagram | [`./architecture_walkthrough.md`](~/mlops-python-automation-toolkit/architecture_walkthrough.md) |
+
 
 ## Quick Setup
 
